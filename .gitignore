@@ -22,6 +22,10 @@ wdims.exe
 sea-config.json
 sea-prep.blob
 
+# 検索内容を含むため公開しない
+config/saved-searches.json
+config/**/*.tmp
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

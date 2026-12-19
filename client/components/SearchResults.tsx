@@ -1,10 +1,13 @@
-import type { SearchEngine } from "../types";
-import { generateSearchUrl } from "../utils/searchUtils";
+import type { SearchEngine, SortMode } from "../types";
+import { getEngineSearchUrl } from "../utils/searchUtils";
 import { SearchEngineCard } from "./SearchEngineCard";
 
 interface SearchResultsProps {
   query: string;
   engines: SearchEngine[];
+  sortMode?: SortMode;
+  openedIds?: ReadonlySet<string>;
+  onOpenEngine?: (engineId: string) => void;
   editMode?: boolean;
   showName?: boolean;
   showDescription?: boolean;
@@ -21,6 +24,9 @@ interface SearchResultsProps {
 export function SearchResults({
   query,
   engines,
+  sortMode = "default",
+  openedIds,
+  onOpenEngine,
   editMode = false,
   showName = true,
   showDescription = true,
@@ -50,7 +56,10 @@ export function SearchResults({
             )}
             <SearchEngineCard
               engine={engine}
-              searchUrl={generateSearchUrl(engine.url, query)}
+              searchUrl={getEngineSearchUrl(engine, query, sortMode)}
+              isOpened={openedIds?.has(engine.id)}
+              showNewestUnsupported={sortMode === "newest" && !engine.urlNewest}
+              onOpen={onOpenEngine ? () => onOpenEngine(engine.id) : undefined}
               editMode={editMode}
               showName={showName}
               showDescription={showDescription}

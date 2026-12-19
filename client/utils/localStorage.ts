@@ -1,4 +1,6 @@
 import type { AppSettings, Config } from "../types";
+import { defaultSettings } from "./defaultSettings";
+import { parseConfig, parseSettings } from "./validation";
 
 const SETTINGS_STORAGE_KEY = "wdis-app-settings";
 const CONFIG_STORAGE_KEY = "wdis-search-engines-config";
@@ -67,7 +69,7 @@ export function exportSettings(settings: AppSettings): string {
  * JSON文字列から表示設定をインポート
  */
 export function importSettings(jsonString: string): AppSettings {
-  return JSON.parse(jsonString) as AppSettings;
+  return parseSettings(JSON.parse(jsonString), defaultSettings);
 }
 
 /**
@@ -81,7 +83,8 @@ export function exportConfig(config: Config): string {
  * JSON文字列から検索エンジンとタブの設定をインポート
  */
 export function importConfig(jsonString: string): Config {
-  return JSON.parse(jsonString) as Config;
+  // デスクトップ版ではタブが0個のプロファイルも有効
+  return parseConfig(JSON.parse(jsonString), { allowEmptyTabs: true });
 }
 
 /**

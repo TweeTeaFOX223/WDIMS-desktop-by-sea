@@ -1,8 +1,19 @@
-import { useState, useEffect } from "preact/hooks";
-import type { Config, AppSettings, SearchEngine, TabConfig } from "./types";
+import { useState, useEffect, useRef } from "preact/hooks";
+import type {
+  Config,
+  AppSettings,
+  SavedSearch,
+  SearchEngine,
+  SortMode,
+  TabConfig,
+} from "./types";
 import { TabBar } from "./components/TabBar";
 import { SearchBox } from "./components/SearchBox";
 import { SearchResults } from "./components/SearchResults";
+import { SearchToolbar } from "./components/SearchToolbar";
+import { SavedSearches } from "./components/SavedSearches";
+import { EngineFilter } from "./components/EngineFilter";
+import { NewsPanel } from "./components/NewsPanel";
 import { ScrollToTop } from "./components/ScrollToTop";
 import { Settings } from "./components/Settings";
 import { ConfirmModal } from "./components/ConfirmModal";
@@ -15,11 +26,23 @@ import { ProfileSelector } from "./components/ProfileSelector";
 import { ProfileManager } from "./components/ProfileManager";
 import { BrowserSettings } from "./components/BrowserSettings";
 import { ProfileWarningModal } from "./components/ProfileWarningModal";
-import { getTabById } from "./utils/searchUtils";
+import { filterEngines, getTabById } from "./utils/searchUtils";
+import { defaultSettings } from "./utils/defaultSettings";
+import {
+  addSavedSearch,
+  markSearchChecked,
+  removeSavedSearch,
+} from "./utils/savedSearches";
+import { openTargetsViaServer } from "./utils/openViaServer";
+import { useOpenedEngines } from "./utils/useOpenedEngines";
+import { useTheme } from "./utils/useTheme";
+import { parseConfig, parseSettings } from "./utils/validation";
 import {
   getActiveProfile,
   getProfile,
+  getSavedSearches,
   updateDisplaySettings,
+  updateSavedSearches,
   updateSearchEngines,
 } from "./services/api";
 import {
@@ -36,16 +59,8 @@ import searchEnginesConfig from "./data/searchEngines.json";
 
 const initialConfig: Config = searchEnginesConfig as Config;
 
-const defaultSettings: AppSettings = {
-  theme: "light",
-  cardScale: 1.0,
-  fontSize: 1.0,
-  cardsPerRowMode: "auto",
-  minCardsPerRow: 4,
-  showName: true,
-  showDescription: true,
-  showUrl: true,
-};
+const SAVE_ERROR_MESSAGE =
+  "設定を保存できませんでした。アプリが起動しているか確認してください。画面の変更は、再読み込みすると失われます。";
 
 /**
  * URLパラメータから検索クエリを取得
@@ -64,9 +79,22 @@ function getTabIdFromUrl(): string {
 }
 
 /**
- * URLパラメータを更新
+ * URLパラメータから並び順を取得
  */
-function updateUrlParameter(query: string, tabId: string) {
+function getSortModeFromUrl(): SortMode {
+  const params = new URLSearchParams(window.location.search);
+  return params.get("sort") === "new" ? "newest" : "default";
+}
+
+/**
+ * URLパラメータを更新。pushを指定するとブラウザの履歴に追加する
+ */
+function updateUrlParameter(
+  query: string,
+  tabId: string,
+  sortMode: SortMode,
+  push = false
+) {
   const url = new URL(window.location.href);
 
   // タブIDを設定
@@ -83,7 +111,32 @@ function updateUrlParameter(query: string, tabId: string) {
     url.searchParams.delete("q");
   }
 
-  window.history.replaceState({}, "", url.toString());
+  // 並び順を設定
+  if (sortMode === "newest") {
+    url.searchParams.set("sort", "new");
+  } else {
+    url.searchParams.delete("sort");
+  }
+
+  if (push) {
+    window.history.pushState({}, "", url.toString());
+  } else {
+    window.history.replaceState({}, "", url.toString());
+  }
+}
+
+/**
+ * プロファイルを読み込んで検証し、足りない表示設定を初期値で補う
+ */
+async function loadProfileData(profileName: string) {
+  const profile = await getProfile(profileName);
+  return {
+    displaySettings: parseSettings(profile.displaySettings, defaultSettings),
+    searchEngines: parseConfig(profile.searchEngines, {
+      allowEmptyTabs: true,
+    }),
+    warnings: profile.warnings,
+  };
 }
 
 export function App() {
@@ -106,10 +159,22 @@ export function App() {
 
   // ロード状態
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  console.log(isLoading);
+  // プロファイルの読み込みに失敗した状態で保存すると、元のファイルを
+  // 画面上の初期設定で上書きしてしまうため、成功するまで保存しない
+  const canSave = useRef(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
   // UI状態
   const [activeTabId, setActiveTabId] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(getQueryFromUrl);
+  const [sortMode, setSortMode] = useState<SortMode>(getSortModeFromUrl);
+  const [engineFilter, setEngineFilter] = useState("");
+  const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
+  const savedSearchQueue = useRef<Promise<void>>(Promise.resolve());
+  const { openedIds, markOpened, resetOpened } = useOpenedEngines(
+    searchQuery,
+    sortMode
+  );
   const [showSettings, setShowSettings] = useState(false);
   const [showProfileManager, setShowProfileManager] = useState(false);
   const [showBrowserSettings, setShowBrowserSettings] = useState(false);
@@ -123,8 +188,9 @@ export function App() {
     sourceTabId: string;
     sourceIndex: number;
   } | null>(null);
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-  console.log(hoverIndex);
+
+  // ドラッグ中の並び替えが未保存かどうか
+  const hasUnsavedDrag = useRef(false);
 
   const [showAddEngineModal, setShowAddEngineModal] = useState(false);
   const [addEnginePosition, setAddEnginePosition] = useState<number>(0);
@@ -140,16 +206,17 @@ export function App() {
   // 初回マウント時にプロファイルをロードし、WebSocket接続を確立
   useEffect(() => {
     const loadProfile = async () => {
-      // URLパラメータから検索クエリとタブIDを先に読み取る
-      const urlQuery = getQueryFromUrl();
+      // URLパラメータのタブIDを先に読み取る
       const urlTabId = getTabIdFromUrl();
+
+      let profileName: string | null = null;
 
       try {
         setIsLoading(true);
 
         // ローカルストレージから現在のウィンドウのプロファイルを取得
         // なければサーバーのアクティブプロファイルを使用
-        let profileName = loadActiveProfile();
+        profileName = loadActiveProfile();
         if (!profileName) {
           profileName = await getActiveProfile();
           saveActiveProfile(profileName);
@@ -157,17 +224,14 @@ export function App() {
         setActiveProfileName(profileName);
 
         // プロファイルデータを取得
-        const profileData = await getProfile(profileName);
+        const profileData = await loadProfileData(profileName);
         setSettings(profileData.displaySettings);
         setConfig(profileData.searchEngines);
+        canSave.current = true;
 
         // 警告があれば表示
         if (profileData.warnings) {
           setProfileWarnings(profileData.warnings);
-        }
-
-        if (urlQuery) {
-          setSearchQuery(urlQuery);
         }
 
         // URLにタブIDがあり、それが有効な場合は設定（優先）
@@ -182,6 +246,12 @@ export function App() {
         }
       } catch (error) {
         console.error("Failed to load profile:", error);
+        canSave.current = false;
+        setNotice(
+          `プロファイル「${
+            profileName ?? "default"
+          }」を読み込めませんでした。初期設定を表示しています。プロファイル管理から別のプロファイルに切り替えるまで、変更は保存されません。`
+        );
         // エラー時はデフォルト設定を使用
         setSettings(defaultSettings);
         setConfig(JSON.parse(JSON.stringify(initialConfig)));
@@ -218,8 +288,11 @@ export function App() {
       profileName: string;
       settings: AppSettings;
     }) => {
-      if (profileName === activeProfileName) {
-        setSettings(newSettings);
+      if (profileName !== activeProfileName) return;
+      try {
+        setSettings(parseSettings(newSettings, defaultSettings));
+      } catch (error) {
+        console.error("Received invalid display settings:", error);
       }
     };
 
@@ -231,8 +304,11 @@ export function App() {
       profileName: string;
       engines: Config;
     }) => {
-      if (profileName === activeProfileName) {
-        setConfig(engines);
+      if (profileName !== activeProfileName) return;
+      try {
+        setConfig(parseConfig(engines, { allowEmptyTabs: true }));
+      } catch (error) {
+        console.error("Received invalid search engines:", error);
       }
     };
 
@@ -249,6 +325,38 @@ export function App() {
     };
   }, [activeProfileName]);
 
+  // 保存済み検索を読み込む。別のブラウザでの変更も、画面に戻った時に反映する
+  useEffect(() => {
+    const refresh = () => {
+      savedSearchQueue.current = savedSearchQueue.current.then(async () => {
+        try {
+          setSavedSearches(await getSavedSearches());
+        } catch (error) {
+          console.error("Failed to load saved searches:", error);
+        }
+      });
+    };
+
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
+
+  // ブラウザの「戻る」「進む」に合わせて検索語、タブ、並び順を復元
+  useEffect(() => {
+    const handlePopState = () => {
+      const urlTabId = getTabIdFromUrl();
+      setSearchQuery(getQueryFromUrl());
+      setSortMode(getSortModeFromUrl());
+      if (config.tabs.some((tab) => tab.id === urlTabId)) {
+        setActiveTabId(urlTabId);
+      }
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [config]);
+
   // 検索クエリが変更されたらページタイトルを更新
   useEffect(() => {
     if (searchQuery) {
@@ -258,18 +366,16 @@ export function App() {
     }
   }, [searchQuery]);
 
-  // タブIDまたは検索クエリが変更されたらURLを更新
+  // タブID、検索クエリ、並び順が変更されたらURLを更新
   useEffect(() => {
     // activeTabIdが空の場合（初期化前）はURLを更新しない
     if (activeTabId) {
-      updateUrlParameter(searchQuery, activeTabId);
+      updateUrlParameter(searchQuery, activeTabId, sortMode);
     }
-  }, [searchQuery, activeTabId]);
+  }, [searchQuery, activeTabId, sortMode]);
 
   // テーマ適用
-  useEffect(() => {
-    document.documentElement.setAttribute("data-theme", settings.theme);
-  }, [settings.theme]);
+  useTheme(settings.theme);
 
   // カードスケールと文字サイズを適用
   useEffect(() => {
@@ -301,32 +407,76 @@ export function App() {
 
   const activeTab = getTabById(config, activeTabId);
 
+  // 絞り込み中は全タブのサイトを対象にする（編集モードでは無効）
+  const isFiltering = !editMode && engineFilter.trim() !== "";
+  const visibleEngines = isFiltering
+    ? filterEngines(config, engineFilter)
+    : activeTab?.engines ?? [];
+  const currentSavedSearch = savedSearches.find(
+    (search) => search.query === searchQuery.trim()
+  );
+
+  // 検索エンジン設定をファイルに保存し、同じプロファイルの他の画面に通知
+  const persistConfig = async (newConfig: Config) => {
+    try {
+      if (!canSave.current) throw new Error("Profile is not loaded");
+      await updateSearchEngines(activeProfileName, newConfig);
+      broadcastSearchEnginesUpdate(activeProfileName, newConfig);
+    } catch (error) {
+      console.error("Failed to save search engines:", error);
+      setNotice(SAVE_ERROR_MESSAGE);
+    }
+  };
+
+  // 表示設定をファイルに保存し、同じプロファイルの他の画面に通知
+  const persistSettings = async (newSettings: AppSettings) => {
+    try {
+      if (!canSave.current) throw new Error("Profile is not loaded");
+      await updateDisplaySettings(activeProfileName, newSettings);
+      broadcastDisplaySettingsUpdate(activeProfileName, newSettings);
+    } catch (error) {
+      console.error("Failed to save display settings:", error);
+      setNotice(SAVE_ERROR_MESSAGE);
+    }
+  };
+
+  // 別のブラウザでの変更を消さないよう、最新の一覧を取得してから更新する
+  const changeSavedSearches = (
+    change: (searches: SavedSearch[]) => SavedSearch[]
+  ) => {
+    savedSearchQueue.current = savedSearchQueue.current.then(async () => {
+      try {
+        const next = change(await getSavedSearches());
+        await updateSavedSearches(next);
+        setSavedSearches(next);
+      } catch (error) {
+        console.error("Failed to update saved searches:", error);
+        setNotice("検索ワードの一覧を保存できませんでした。");
+      }
+    });
+  };
+
   const handleSearch = (query: string) => {
+    if (query !== searchQuery) {
+      // 検索の実行ごとに履歴へ追加し、「戻る」で前の検索語に戻れるようにする
+      updateUrlParameter(query, activeTabId, sortMode, true);
+    }
     setSearchQuery(query);
   };
 
   const handleTabChange = (tabId: string) => {
+    setEngineFilter("");
     setActiveTabId(tabId);
   };
 
   const handleSettingsChange = async (newSettings: AppSettings) => {
     setSettings(newSettings);
-    try {
-      await updateDisplaySettings(activeProfileName, newSettings);
-      broadcastDisplaySettingsUpdate(activeProfileName, newSettings);
-    } catch (error) {
-      console.error("Failed to update display settings:", error);
-    }
+    await persistSettings(newSettings);
   };
 
   const handleSettingsReset = async () => {
     setSettings(defaultSettings);
-    try {
-      await updateDisplaySettings(activeProfileName, defaultSettings);
-      broadcastDisplaySettingsUpdate(activeProfileName, defaultSettings);
-    } catch (error) {
-      console.error("Failed to reset display settings:", error);
-    }
+    await persistSettings(defaultSettings);
   };
 
   const handleDeleteRequest = (engineId: string) => {
@@ -348,12 +498,7 @@ export function App() {
         ),
       };
       setConfig(newConfig);
-      try {
-        await updateSearchEngines(activeProfileName, newConfig);
-        broadcastSearchEnginesUpdate(activeProfileName, newConfig);
-      } catch (error) {
-        console.error("Failed to delete engine:", error);
-      }
+      await persistConfig(newConfig);
     }
     setDeleteTarget(null);
   };
@@ -378,12 +523,7 @@ export function App() {
         engines,
       };
       setConfig(newConfig);
-      try {
-        await updateSearchEngines(activeProfileName, newConfig);
-        broadcastSearchEnginesUpdate(activeProfileName, newConfig);
-      } catch (error) {
-        console.error("Failed to add engine:", error);
-      }
+      await persistConfig(newConfig);
     }
     setShowAddEngineModal(false);
   };
@@ -433,9 +573,12 @@ export function App() {
       }
 
       // ソースタブから削除
-      newConfig.tabs[sourceTabIndex].engines = newConfig.tabs[
-        sourceTabIndex
-      ].engines.filter((_, i) => i !== engineIndex);
+      newConfig.tabs[sourceTabIndex] = {
+        ...newConfig.tabs[sourceTabIndex],
+        engines: newConfig.tabs[sourceTabIndex].engines.filter(
+          (_, i) => i !== engineIndex
+        ),
+      };
 
       // ターゲットタブに追加（指定された位置に）
       const targetEngines = [...newConfig.tabs[targetTabIndex].engines];
@@ -458,12 +601,7 @@ export function App() {
     }
 
     setConfig(newConfig);
-    try {
-      await updateSearchEngines(activeProfileName, newConfig);
-      broadcastSearchEnginesUpdate(activeProfileName, newConfig);
-    } catch (error) {
-      console.error("Failed to edit engine:", error);
-    }
+    await persistConfig(newConfig);
 
     setEditEngineTarget(null);
   };
@@ -483,12 +621,7 @@ export function App() {
     tabs.splice(addTabPosition, 0, tab);
     newConfig.tabs = tabs;
     setConfig(newConfig);
-    try {
-      await updateSearchEngines(activeProfileName, newConfig);
-      broadcastSearchEnginesUpdate(activeProfileName, newConfig);
-    } catch (error) {
-      console.error("Failed to add tab:", error);
-    }
+    await persistConfig(newConfig);
     setShowAddTabModal(false);
     setActiveTabId(tab.id);
   };
@@ -507,12 +640,7 @@ export function App() {
     const newConfig = { ...config };
     newConfig.tabs = newConfig.tabs.filter((tab) => tab.id !== deleteTabTarget);
     setConfig(newConfig);
-    try {
-      await updateSearchEngines(activeProfileName, newConfig);
-      broadcastSearchEnginesUpdate(activeProfileName, newConfig);
-    } catch (error) {
-      console.error("Failed to delete tab:", error);
-    }
+    await persistConfig(newConfig);
 
     // 削除したタブがアクティブだった場合、最初のタブに切り替え
     if (deleteTabTarget === activeTabId && newConfig.tabs.length > 0) {
@@ -543,12 +671,7 @@ export function App() {
         name: updatedTab.name,
       };
       setConfig(newConfig);
-      try {
-        await updateSearchEngines(activeProfileName, newConfig);
-        broadcastSearchEnginesUpdate(activeProfileName, newConfig);
-      } catch (error) {
-        console.error("Failed to edit tab:", error);
-      }
+      await persistConfig(newConfig);
     }
     setEditTabTarget(null);
   };
@@ -564,25 +687,24 @@ export function App() {
     tabs.splice(toIndex, 0, movedTab);
     newConfig.tabs = tabs;
     setConfig(newConfig);
-    try {
-      await updateSearchEngines(activeProfileName, newConfig);
-      broadcastSearchEnginesUpdate(activeProfileName, newConfig);
-    } catch (error) {
-      console.error("Failed to reorder tabs:", error);
-    }
+    await persistConfig(newConfig);
   };
 
   const handleDragStart = (engineId: string, index: number) => {
     setDraggedItem({ engineId, sourceTabId: activeTabId, sourceIndex: index });
   };
 
-  const handleDragEnd = () => {
-    setHoverIndex(null);
+  const handleDragEnd = async () => {
+    setDraggedItem(null);
+    // カードの外で離した場合も、画面に見えている並び順を保存する
+    if (hasUnsavedDrag.current) {
+      hasUnsavedDrag.current = false;
+      await persistConfig(config);
+    }
   };
 
   const handleDragOver = (index: number) => {
     if (draggedItem && draggedItem.sourceIndex !== index) {
-      setHoverIndex(index);
 
       // リアルタイムプレビュー：即座に並び替えを適用（ローカルのみ）
       const newConfig = { ...config };
@@ -623,6 +745,7 @@ export function App() {
         }
 
         // ローカル状態のみ更新（API呼び出しはドロップ時に行う）
+        hasUnsavedDrag.current = true;
         setConfig(newConfig);
         // ドラッグ元の情報を更新
         setDraggedItem({
@@ -634,19 +757,12 @@ export function App() {
     }
   };
 
-  const handleDrop = async (targetIndex: number) => {
-    console.log(targetIndex);
+  const handleDrop = async () => {
     // ドロップ完了時にサーバーに保存
-    if (draggedItem) {
-      try {
-        await updateSearchEngines(activeProfileName, config);
-        broadcastSearchEnginesUpdate(activeProfileName, config);
-      } catch (error) {
-        console.error("Failed to save reordered engines:", error);
-      }
-    }
+    const shouldSave = hasUnsavedDrag.current;
+    hasUnsavedDrag.current = false;
     setDraggedItem(null);
-    setHoverIndex(null);
+    if (shouldSave) await persistConfig(config);
   };
 
   const handleDropOnTab = async (targetTabId: string) => {
@@ -664,28 +780,31 @@ export function App() {
 
     // 同じタブへのドロップは無視
     if (draggedItem.sourceTabId === targetTabId) {
-      setDraggedItem(null);
+      await handleDrop();
       return;
     }
+
+    hasUnsavedDrag.current = false;
 
     // ソースから削除して、ターゲットの先頭に追加
     const draggedEngine =
       newConfig.tabs[sourceTabIndex].engines[draggedItem.sourceIndex];
-    newConfig.tabs[sourceTabIndex].engines = newConfig.tabs[
-      sourceTabIndex
-    ].engines.filter((_, i) => i !== draggedItem.sourceIndex);
+    newConfig.tabs[sourceTabIndex] = {
+      ...newConfig.tabs[sourceTabIndex],
+      engines: newConfig.tabs[sourceTabIndex].engines.filter(
+        (_, i) => i !== draggedItem.sourceIndex
+      ),
+    };
 
     const targetEngines = [...newConfig.tabs[targetTabIndex].engines];
     targetEngines.unshift(draggedEngine);
-    newConfig.tabs[targetTabIndex].engines = targetEngines;
+    newConfig.tabs[targetTabIndex] = {
+      ...newConfig.tabs[targetTabIndex],
+      engines: targetEngines,
+    };
 
     setConfig(newConfig);
-    try {
-      await updateSearchEngines(activeProfileName, newConfig);
-      broadcastSearchEnginesUpdate(activeProfileName, newConfig);
-    } catch (error) {
-      console.error("Failed to move engine to tab:", error);
-    }
+    await persistConfig(newConfig);
 
     setDraggedItem(null);
     setActiveTabId(targetTabId);
@@ -693,25 +812,30 @@ export function App() {
 
   const handleConfigImport = async (newConfig: Config) => {
     setConfig(newConfig);
-    try {
-      await updateSearchEngines(activeProfileName, newConfig);
-      broadcastSearchEnginesUpdate(activeProfileName, newConfig);
-    } catch (error) {
-      console.error("Failed to import config:", error);
-    }
+    await persistConfig(newConfig);
     // インポート後は最初のタブに切り替え
     if (newConfig.tabs.length > 0) {
       setActiveTabId(newConfig.tabs[0].id);
     }
   };
 
+  const handleConfigMerge = async (newConfig: Config) => {
+    setConfig(newConfig);
+    await persistConfig(newConfig);
+  };
+
   const handleProfileChange = async (profileName: string) => {
     try {
       setIsLoading(true);
+      // 読み込みに成功してから切り替える。先に名前だけ切り替えると、
+      // 失敗時に前のプロファイルの内容で上書き保存される恐れがある
+      const profileData = await loadProfileData(profileName);
       setActiveProfileName(profileName);
       // ローカルストレージに現在のウィンドウのプロファイルを保存
       saveActiveProfile(profileName);
-      const profileData = await getProfile(profileName);
+      canSave.current = true;
+      setNotice(null);
+      setEngineFilter("");
       setSettings(profileData.displaySettings);
       setConfig(profileData.searchEngines);
 
@@ -720,11 +844,10 @@ export function App() {
         setProfileWarnings(profileData.warnings);
       }
 
-      if (profileData.searchEngines.tabs.length > 0) {
-        setActiveTabId(profileData.searchEngines.tabs[0].id);
-      }
+      setActiveTabId(profileData.searchEngines.tabs[0]?.id ?? "");
     } catch (error) {
       console.error("Failed to switch profile:", error);
+      setNotice(`プロファイル「${profileName}」を読み込めませんでした。`);
     } finally {
       setIsLoading(false);
     }
@@ -753,7 +876,6 @@ export function App() {
         <div className="header-buttons">
           <ProfileSelector
             currentProfile={activeProfileName}
-            onProfileChange={handleProfileChange}
             onManageProfiles={handleManageProfiles}
           />
           <button
@@ -781,9 +903,46 @@ export function App() {
       </header>
 
       <main className="app-main">
+        {notice && (
+          <div className="app-notice" role="alert">
+            <span>{notice}</span>
+            <button
+              type="button"
+              className="toolbar-btn"
+              onClick={() => setNotice(null)}
+            >
+              閉じる
+            </button>
+          </div>
+        )}
+
         <SearchBox onSearch={handleSearch} initialQuery={searchQuery} />
 
-        {config.tabs.length === 0 ? (
+        <SavedSearches
+          searches={savedSearches}
+          currentQuery={searchQuery}
+          onSave={(query) =>
+            changeSavedSearches((searches) => addSavedSearch(searches, query))
+          }
+          onSelect={handleSearch}
+          onMarkChecked={(id) =>
+            changeSavedSearches((searches) => markSearchChecked(searches, id))
+          }
+          onDelete={(id) =>
+            changeSavedSearches((searches) => removeSavedSearch(searches, id))
+          }
+        />
+
+        {!editMode && (
+          <NewsPanel
+            query={searchQuery}
+            lastCheckedAt={currentSavedSearch?.lastCheckedAt}
+          />
+        )}
+
+        {isLoading ? (
+          <p role="status">読み込み中...</p>
+        ) : config.tabs.length === 0 ? (
           <div className="empty-tabs-message">
             <h2>タブがありません</h2>
             <p>新しいタブを作成して、検索エンジンを追加しましょう。</p>
@@ -796,6 +955,14 @@ export function App() {
           </div>
         ) : (
           <>
+            {!editMode && (
+              <EngineFilter
+                value={engineFilter}
+                matchCount={visibleEngines.length}
+                onChange={setEngineFilter}
+              />
+            )}
+
             <TabBar
               tabs={config.tabs}
               activeTabId={activeTabId}
@@ -808,10 +975,26 @@ export function App() {
               onDropEngine={handleDropOnTab}
             />
 
-            {activeTab && (
+            {!editMode && (
+              <SearchToolbar
+                engines={visibleEngines}
+                query={searchQuery}
+                sortMode={sortMode}
+                openedIds={openedIds}
+                onSortModeChange={setSortMode}
+                onMarkOpened={markOpened}
+                onResetOpened={resetOpened}
+                onOpenAll={openTargetsViaServer}
+              />
+            )}
+
+            {(activeTab || isFiltering) && (
               <SearchResults
                 query={searchQuery}
-                engines={activeTab.engines}
+                engines={visibleEngines}
+                sortMode={sortMode}
+                openedIds={openedIds}
+                onOpenEngine={(engineId) => markOpened([engineId])}
                 editMode={editMode}
                 showName={settings.showName}
                 showDescription={settings.showDescription}
@@ -854,8 +1037,10 @@ export function App() {
         <Settings
           settings={settings}
           config={config}
+          defaultConfig={initialConfig}
           onSettingsChange={handleSettingsChange}
           onConfigImport={handleConfigImport}
+          onConfigMerge={handleConfigMerge}
           onClose={() => setShowSettings(false)}
           onReset={handleSettingsReset}
         />

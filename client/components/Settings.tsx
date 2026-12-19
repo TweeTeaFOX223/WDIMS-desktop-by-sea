@@ -1,6 +1,7 @@
 import { useState, useRef } from "preact/hooks";
 import type { AppSettings, Config } from "../types";
 import { ConfirmModal } from "./ConfirmModal";
+import { mergeDefaults, type MergeDefaultsResult } from "../utils/mergeDefaults";
 import {
   exportSettings,
   exportConfig,
@@ -12,8 +13,10 @@ import {
 interface SettingsProps {
   settings: AppSettings;
   config: Config;
+  defaultConfig: Config;
   onSettingsChange: (settings: AppSettings) => void;
   onConfigImport: (config: Config) => void;
+  onConfigMerge: (config: Config) => void;
   onClose: () => void;
   onReset: () => void;
 }
@@ -21,8 +24,10 @@ interface SettingsProps {
 export function Settings({
   settings,
   config,
+  defaultConfig,
   onSettingsChange,
   onConfigImport,
+  onConfigMerge,
   onClose,
   onReset,
 }: SettingsProps) {
@@ -30,14 +35,29 @@ export function Settings({
     "display" | "import-export" | "reset"
   >("display");
   const [showResetModal, setShowResetModal] = useState(false);
+  const [pendingMerge, setPendingMerge] = useState<MergeDefaultsResult | null>(
+    null
+  );
   const settingsFileInputRef = useRef<HTMLInputElement>(null);
   const configFileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleThemeToggle = () => {
-    onSettingsChange({
-      ...settings,
-      theme: settings.theme === "light" ? "dark" : "light",
-    });
+  const handleThemeChange = (theme: AppSettings["theme"]) => {
+    onSettingsChange({ ...settings, theme });
+  };
+
+  // 初期設定との差分の取り込み
+  const handleMergeClick = () => {
+    const result = mergeDefaults(config, defaultConfig);
+    if (result.addedEngines === 0 && result.addedNewestUrls === 0) {
+      alert("取り込む項目はありません。");
+      return;
+    }
+    setPendingMerge(result);
+  };
+
+  const handleMergeConfirm = () => {
+    if (pendingMerge) onConfigMerge(pendingMerge.config);
+    setPendingMerge(null);
   };
 
   const handleCardScaleChange = (e: Event) => {
@@ -143,7 +163,9 @@ export function Settings({
         alert("表示設定をインポートしました");
       } catch (error) {
         alert(
-          "ファイルの読み込みに失敗しました。正しいJSON形式か確認してください。"
+          `ファイルの読み込みに失敗しました。正しい設定ファイルか確認してください。\n${
+            error instanceof Error ? error.message : ""
+          }`
         );
         console.error(error);
       }
@@ -167,7 +189,9 @@ export function Settings({
         alert("検索エンジンとタブのデータをインポートしました");
       } catch (error) {
         alert(
-          "ファイルの読み込みに失敗しました。正しいJSON形式か確認してください。"
+          `ファイルの読み込みに失敗しました。正しい設定ファイルか確認してください。\n${
+            error instanceof Error ? error.message : ""
+          }`
         );
         console.error(error);
       }
@@ -240,19 +264,25 @@ export function Settings({
               <div className="settings-section">
                 <h3>テーマ</h3>
                 <div className="settings-item">
-                  <label className="theme-toggle">
-                    <input
-                      type="checkbox"
-                      checked={settings.theme === "dark"}
-                      onChange={handleThemeToggle}
-                    />
-                    <span className="theme-toggle-slider"></span>
-                    <span className="theme-toggle-label">
-                      {settings.theme === "dark"
-                        ? "ダークモード"
-                        : "ライトモード"}
-                    </span>
-                  </label>
+                  <div className="radio-group">
+                    {(
+                      [
+                        ["light", "ライト"],
+                        ["dark", "ダーク"],
+                        ["system", "OSの設定に合わせる"],
+                      ] as const
+                    ).map(([theme, label]) => (
+                      <label className="radio-label" key={theme}>
+                        <input
+                          type="radio"
+                          name="theme"
+                          checked={settings.theme === theme}
+                          onChange={() => handleThemeChange(theme)}
+                        />
+                        <span>{label}</span>
+                      </label>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -441,6 +471,19 @@ export function Settings({
                 </p>
               </div>
 
+              {/* 初期設定との差分の取り込み */}
+              <div className="settings-section">
+                <h3>初期設定の差分の取り込み</h3>
+                <div className="import-export-buttons">
+                  <button className="import-btn" onClick={handleMergeClick}>
+                    ➕ 追加されたサイトと新着順URLを取り込む
+                  </button>
+                </div>
+                <p className="settings-note">
+                  初期設定にあり、現在の設定に無いサイトと新着順URLを追加します。編集済みの内容は上書きしません。
+                </p>
+              </div>
+
               <div className="settings-info">
                 <h4>サンプルファイルについて</h4>
                 <p>
@@ -489,7 +532,7 @@ export function Settings({
                 </div>
                 <div className="settings-info">
                   <p>
-                    注: サーバー版では、プロファイル管理機能（今後実装予定）を使用して、複数の設定を切り替えることができます。
+                    注: サーバー版では、プロファイル管理機能を使用して、複数の設定を切り替えることができます。
                   </p>
                 </div>
               </div>
@@ -497,9 +540,19 @@ export function Settings({
           )}
         </div>
 
+        {pendingMerge && (
+          <ConfirmModal
+            message={`サイト${pendingMerge.addedEngines}件（新しいタブ${pendingMerge.addedTabs}個）と、新着順URL${pendingMerge.addedNewestUrls}件を追加します。以前に削除した初期サイトも追加されます。実行しますか？`}
+            confirmLabel="取り込む"
+            onConfirm={handleMergeConfirm}
+            onCancel={() => setPendingMerge(null)}
+          />
+        )}
+
         {showResetModal && (
           <ConfirmModal
             message="設定をデフォルトに戻しますか？"
+            confirmLabel="リセットする"
             onConfirm={handleResetConfirm}
             onCancel={handleResetCancel}
           />

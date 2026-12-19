@@ -1,12 +1,24 @@
-import { exec } from "child_process";
 import { promises as fs } from "fs";
 import path from "path";
 import type { Browser, BrowsersConfig } from "../types/index.js";
+import { writeFileAtomic } from "./atomicFile.js";
+import {
+  openUrlInDefaultBrowser,
+  parseBrowserArgs,
+  spawnDetached,
+} from "./processLauncher.js";
 
 // SEA環境では、実行ファイルのディレクトリを基準にする
 const BASE_DIR = process.cwd();
 
 const BROWSERS_CONFIG_FILE = path.join(BASE_DIR, "config/browsers.json");
+
+// 実際に待ち受けているポート。設定のdefaultPortは次回起動時まで反映されないため別に持つ。
+let listeningPort = 3000;
+
+export function setListeningPort(port: number): void {
+  listeningPort = port;
+}
 
 // ブラウザ設定の読み込み
 export async function loadBrowsersConfig(): Promise<BrowsersConfig> {
@@ -27,7 +39,7 @@ export async function saveBrowsersConfig(
   config: BrowsersConfig
 ): Promise<void> {
   try {
-    await fs.writeFile(BROWSERS_CONFIG_FILE, JSON.stringify(config, null, 2));
+    await writeFileAtomic(BROWSERS_CONFIG_FILE, JSON.stringify(config, null, 2));
   } catch (error) {
     console.error("Failed to save browsers config:", error);
     throw error;
@@ -43,20 +55,14 @@ async function launchBrowser(
 
   // OSのデフォルトブラウザの場合
   if (browserConfig.name === "OSのデフォルトブラウザ") {
-    return new Promise((resolve) => {
-      const isWindows = process.platform === "win32";
-      const command = isWindows ? `start "" "${url}"` : `open "${url}"`;
-
-      exec(command, { encoding: "utf8", windowsHide: true }, (error) => {
-        if (error) {
-          console.error(`Failed to launch default browser`);
-          resolve(false);
-        } else {
-          console.log(`✓ Launched default browser`);
-          resolve(true);
-        }
-      });
-    });
+    try {
+      await openUrlInDefaultBrowser(url);
+      console.log("✓ Launched default browser");
+      return true;
+    } catch (error) {
+      console.error("Failed to launch default browser:", error);
+      return false;
+    }
   }
 
   // パスの妥当性チェック
@@ -81,38 +87,22 @@ async function launchBrowser(
   }
 
   // ブラウザを起動
-  return new Promise((resolve) => {
-    const isWindows = process.platform === "win32";
-    let command: string;
-
-    if (isWindows) {
-      // Windowsでは指定されたブラウザパスを使用
-      const args = browserConfig.args.join(" ");
-      command = `"${browserConfig.path}" ${args} ${url}`;
-    } else {
-      // Mac/Linuxでもブラウザパスを直接指定
-      const args = browserConfig.args.join(" ");
-      command = `"${browserConfig.path}" ${args} ${url}`;
-    }
-
-    exec(command, { encoding: "utf8", windowsHide: true }, (error) => {
-      if (error) {
-        console.error(
-          `Failed to launch ${browserConfig.name}: Browser executable not found or failed to start`
-        );
-        resolve(false);
-      } else {
-        console.log(`✓ Launched ${browserConfig.name}`);
-        resolve(true);
-      }
-    });
-  });
+  try {
+    await spawnDetached(browserConfig.path, [
+      ...parseBrowserArgs(browserConfig.args),
+      url,
+    ]);
+    console.log(`✓ Launched ${browserConfig.name}`);
+    return true;
+  } catch (error) {
+    console.error(`Failed to launch ${browserConfig.name}:`, error);
+    return false;
+  }
 }
 
 // 有効なブラウザを全て起動
-export async function launchBrowsers(port?: number): Promise<void> {
+export async function launchBrowsers(): Promise<void> {
   const config = await loadBrowsersConfig();
-  const portToUse = port || config.defaultPort || 3000;
 
   const enabledBrowsers = config.browsers.filter((b) => b.enabled);
 
@@ -121,10 +111,10 @@ export async function launchBrowsers(port?: number): Promise<void> {
     return;
   }
 
-  console.log(`\nLaunching browsers at http://localhost:${portToUse}...\n`);
+  console.log(`\nLaunching browsers at http://localhost:${listeningPort}...\n`);
 
   const results = await Promise.all(
-    enabledBrowsers.map((browser) => launchBrowser(browser, portToUse))
+    enabledBrowsers.map((browser) => launchBrowser(browser, listeningPort))
   );
 
   const successCount = results.filter((r) => r).length;
@@ -133,13 +123,27 @@ export async function launchBrowsers(port?: number): Promise<void> {
   );
 }
 
+// 複数のURLをOSのデフォルトブラウザで順番に開き、開けた件数を返す
+export async function openUrls(urls: string[]): Promise<number> {
+  let opened = 0;
+  for (const url of urls) {
+    try {
+      await openUrlInDefaultBrowser(url);
+      opened++;
+    } catch (error) {
+      console.error("Failed to open URL:", error);
+    }
+    // 同時に起動すると、タブの並び順が入れ替わりやすい
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return opened;
+}
+
 // 特定のブラウザを起動（名前で指定）
 export async function launchSpecificBrowser(
-  browserName: string,
-  port?: number
+  browserName: string
 ): Promise<boolean> {
   const config = await loadBrowsersConfig();
-  const portToUse = port || config.defaultPort || 3000;
 
   const browser = config.browsers.find((b) => b.name === browserName);
 
@@ -148,10 +152,10 @@ export async function launchSpecificBrowser(
   }
 
   console.log(
-    `\nLaunching ${browserName} at http://localhost:${portToUse}...\n`
+    `\nLaunching ${browserName} at http://localhost:${listeningPort}...\n`
   );
 
-  const success = await launchBrowser(browser, portToUse);
+  const success = await launchBrowser(browser, listeningPort);
 
   if (success) {
     console.log(`\n✓ Successfully launched ${browserName}`);

@@ -8,6 +8,9 @@ interface SearchEngineCardProps {
   showName?: boolean;
   showDescription?: boolean;
   showUrl?: boolean;
+  isOpened?: boolean;
+  showNewestUnsupported?: boolean;
+  onOpen?: () => void;
   onDelete?: () => void;
   onEdit?: () => void;
   onDragStart?: (e: DragEvent) => void;
@@ -24,6 +27,9 @@ export function SearchEngineCard({
   showName = true,
   showDescription = true,
   showUrl = true,
+  isOpened = false,
+  showNewestUnsupported = false,
+  onOpen,
   onDelete,
   onEdit,
   onDragStart,
@@ -64,7 +70,7 @@ export function SearchEngineCard({
 
   const cardClassName = `search-engine-card ${isDragging ? "dragging" : ""} ${
     editMode ? "edit-mode" : ""
-  }`;
+  } ${isOpened && !editMode ? "opened" : ""}`;
 
   const content = (
     <>
@@ -101,6 +107,16 @@ export function SearchEngineCard({
         )}
         {showName && <h3 className="search-engine-name">{engine.name}</h3>}
       </div>
+      {!editMode && (isOpened || showNewestUnsupported) && (
+        <div className="card-badges">
+          {isOpened && (
+            <span className="card-badge card-badge-opened">✓ 確認済み</span>
+          )}
+          {showNewestUnsupported && (
+            <span className="card-badge">新着順非対応</span>
+          )}
+        </div>
+      )}
       {showDescription && engine.description && (
         <p className="search-engine-description">{engine.description}</p>
       )}
@@ -138,7 +154,14 @@ export function SearchEngineCard({
       target="_blank"
       rel="noopener noreferrer"
       className={cardClassName}
-      aria-label={`${engine.name}で検索`}
+      aria-label={`${engine.name}で検索${isOpened ? "（確認済み）" : ""}${
+        showNewestUnsupported ? "（新着順非対応）" : ""
+      }`}
+      onClick={onOpen}
+      onAuxClick={(e) => {
+        // 中クリックで開いた場合も記録する
+        if (e.button === 1 && onOpen) onOpen();
+      }}
     >
       {content}
     </a>

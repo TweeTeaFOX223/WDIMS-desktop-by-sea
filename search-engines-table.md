@@ -42,6 +42,7 @@
 | Grokipedia | Xの生成AI(Grok)により記事生成するwiki | https://grokipedia.com/search?q={query} |
 | Google Scholar | グーグルの論文検索エンジン | https://scholar.google.com/scholar?hl=ja&as_sdt=0%2C5&q={query}&btnG= |
 | CiNii Research | 日本語の論文検索エンジン | https://cir.nii.ac.jp/all?q={query} |
+| arXiv | 英語のプレプリント(査読前論文)サーバー。情報系やAIの論文が多い | https://arxiv.org/search/?query={query}&searchtype=all |
 
 ## 開発技術
 
@@ -61,6 +62,12 @@
 | Juejin (掘金) | 中国語の開発者コミュニティ | https://juejin.cn/search?query={query} |
 | Velog | 韓国語の開発者コミュニティ | https://velog.io/search?q={query} |
 | Teratail | 日本語の開発者QAコミュニティ | https://teratail.com/search?q={query} |
+| Stack Overflow(英語) | 英語の開発者QAコミュニティ | https://stackoverflow.com/search?q={query} |
+| Lobsters | 英語の招待制の技術ニュース共有コミュニティ | https://lobste.rs/search?q={query}&what=stories&order=relevance |
+| SegmentFault(思否) | 中国語の開発者QA・ブログコミュニティ | https://segmentfault.com/search?q={query} |
+| V2EX(SOV2EX) | 中国語の技術系掲示板V2EX。第三者製の検索サイトSOV2EXを使用 | https://www.sov2ex.com/?q={query} |
+| Habr | ロシア語の開発者ブログコミュニティ | https://habr.com/ru/search/?q={query}&target_type=posts&order=relevance |
+| connpass | 日本語のIT勉強会・イベントの検索 | https://connpass.com/search/?q={query} |
 
 ## SNS関連
 
@@ -79,6 +86,21 @@
 | Code | コードを検索 | https://github.com/search?q={query}&type=code |
 | Issues | Issue を検索 | https://github.com/search?q={query}&type=issues |
 | Users | ユーザーを検索 | https://github.com/search?q={query}&type=users |
+| Pull Requests | Pull Request を検索 | https://github.com/search?q={query}&type=pullrequests |
+| Discussions | Discussion を検索 | https://github.com/search?q={query}&type=discussions |
+
+## パッケージ・公式文書
+
+| サイト名 | 説明 | URL |
+| --- | --- | --- |
+| npm | JavaScript/TypeScriptのパッケージ | https://www.npmjs.com/search?q={query} |
+| PyPI | Pythonのパッケージ | https://pypi.org/search/?q={query} |
+| crates.io | Rustのパッケージ | https://crates.io/search?q={query} |
+| Go Packages | Goのパッケージと文書 | https://pkg.go.dev/search?q={query} |
+| Docker Hub | コンテナイメージ | https://hub.docker.com/search?q={query} |
+| Hugging Face | 公開されているAIモデル | https://huggingface.co/models?search={query} |
+| MDN Web Docs | Web技術(HTML/CSS/JavaScript等)の公式に近い解説文書 | https://developer.mozilla.org/ja/search?q={query} |
+| Microsoft Learn | Microsoft製品と開発技術の公式文書 | https://learn.microsoft.com/ja-jp/search/?terms={query} |
 
 ## 動画関係
 

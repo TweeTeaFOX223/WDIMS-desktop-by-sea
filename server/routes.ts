@@ -12,14 +12,25 @@ import {
   renameProfile,
   getActiveProfile,
   setActiveProfile,
+  ProfileExistsError,
 } from "./utils/profileManager.js";
 import {
   loadBrowsersConfig,
   saveBrowsersConfig,
   launchSpecificBrowser,
+  openUrls,
 } from "./utils/browserLauncher.js";
-import { exec } from "child_process";
-import { appSettingsSchema, configSchema, browsersConfigSchema } from "./schemas.js";
+import { openFolder } from "./utils/processLauncher.js";
+import { loadSavedSearches, saveSavedSearches } from "./utils/savedSearches.js";
+import { fetchNews } from "./utils/news.js";
+import {
+  appSettingsSchema,
+  configSchema,
+  browsersConfigSchema,
+  savedSearchesSchema,
+  openUrlsSchema,
+  newsQuerySchema,
+} from "./schemas.js";
 
 const api = new Hono()
   // ===== プロファイル管理API =====
@@ -68,7 +79,10 @@ const api = new Hono()
       } catch (error) {
         const errorMessage =
           error instanceof Error ? error.message : "Unknown error";
-        return c.json({ error: errorMessage }, 400);
+        return c.json(
+          { error: errorMessage },
+          error instanceof ProfileExistsError ? 409 : 400
+        );
       }
     }
   )
@@ -140,7 +154,10 @@ const api = new Hono()
       } catch (error) {
         const errorMessage =
           error instanceof Error ? error.message : "Unknown error";
-        return c.json({ error: errorMessage }, 400);
+        return c.json(
+          { error: errorMessage },
+          error instanceof ProfileExistsError ? 409 : 400
+        );
       }
     }
   )
@@ -158,7 +175,10 @@ const api = new Hono()
       } catch (error) {
         const errorMessage =
           error instanceof Error ? error.message : "Unknown error";
-        return c.json({ error: errorMessage }, 400);
+        return c.json(
+          { error: errorMessage },
+          error instanceof ProfileExistsError ? 409 : 400
+        );
       }
     }
   )
@@ -220,8 +240,7 @@ const api = new Hono()
     async (c) => {
       try {
         const { browserName } = c.req.valid("param");
-        const config = await loadBrowsersConfig();
-        await launchSpecificBrowser(browserName, config.defaultPort);
+        await launchSpecificBrowser(browserName);
         return c.json({ message: `${browserName} launched successfully` });
       } catch (error) {
         const errorMessage =
@@ -230,6 +249,43 @@ const api = new Hono()
       }
     }
   )
+  // 検索結果のURLを既定ブラウザでまとめて開く
+  .post(
+    "/browsers/open-urls",
+    zValidator("json", openUrlsSchema),
+    async (c) => {
+      const { urls } = c.req.valid("json");
+      return c.json({ opened: await openUrls(urls) });
+    }
+  )
+  // ===== 保存した検索ワードAPI =====
+  .get("/saved-searches", async (c) => {
+    try {
+      return c.json({ searches: await loadSavedSearches() });
+    } catch (error) {
+      console.error("Failed to load saved searches:", error);
+      return c.json({ error: "Failed to load saved searches" }, 500);
+    }
+  })
+  .put(
+    "/saved-searches",
+    zValidator("json", savedSearchesSchema),
+    async (c) => {
+      try {
+        const { searches } = c.req.valid("json");
+        await saveSavedSearches(searches);
+        return c.json({ message: "Saved searches updated successfully" });
+      } catch (error) {
+        console.error("Failed to save searches:", error);
+        return c.json({ error: "Failed to save searches" }, 500);
+      }
+    }
+  )
+  // ===== 新着記事API =====
+  .get("/news", zValidator("query", newsQuerySchema), async (c) => {
+    const { query } = c.req.valid("query");
+    return c.json(await fetchNews(query));
+  })
   // エクスプローラーでフォルダを開く
   .post(
     "/explorer/open",
@@ -238,17 +294,7 @@ const api = new Hono()
       try {
         const { folderPath } = c.req.valid("json");
 
-        const isWindows = process.platform === "win32";
-        const command = isWindows
-          ? `explorer "${folderPath}"`
-          : `open "${folderPath}"`;
-
-        exec(command, (error) => {
-          if (error) {
-            console.error("Failed to open folder:", error);
-          }
-        });
-
+        await openFolder(folderPath);
         return c.json({ message: "Folder opened successfully" });
       } catch (error) {
         const errorMessage =

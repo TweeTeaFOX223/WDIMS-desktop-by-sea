@@ -155,7 +155,12 @@ try {
 
   // configディレクトリをコピー
   if (existsSync('config')) {
-    cpSync('config', path.join(OUTPUT_DIR, 'config'), { recursive: true });
+    cpSync('config', path.join(OUTPUT_DIR, 'config'), {
+      recursive: true,
+      // 開発者が保存した検索ワードと書き込み途中のファイルは配布しない
+      filter: (source) =>
+        path.basename(source) !== 'saved-searches.json' && !source.endsWith('.tmp'),
+    });
   }
 
   // Note: node_modulesは不要（すべてバンドルに含まれている）
@@ -262,7 +267,9 @@ try {
 
   if (platform === 'win32') {
     // Windowsでは tar.exe (bsdtar) の方が環境差分で失敗しにくい
-    execSync(`tar -a -c -f ${archiveName} ${OUTPUT_DIR}`, { stdio: 'inherit' });
+    // Git BashのGNU tarはzipを作成できないため、Windows標準のtar.exeを直接指定する
+    const tarPath = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    execSync(`"${tarPath}" -a -c -f ${archiveName} ${OUTPUT_DIR}`, { stdio: 'inherit' });
   } else {
     // Mac/Linuxの場合はzipコマンド
     execSync(`zip -r ${archiveName} ${OUTPUT_DIR}`, { stdio: 'inherit' });

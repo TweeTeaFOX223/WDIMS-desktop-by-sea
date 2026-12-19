@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import { isSafeUrlTemplate } from "../utils/validation";
 import type { SearchEngine } from "../types";
 
 interface AddEngineModalProps {
@@ -9,6 +10,7 @@ interface AddEngineModalProps {
 export function AddEngineModal({ onAdd, onCancel }: AddEngineModalProps) {
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
+  const [urlNewest, setUrlNewest] = useState("");
   const [icon, setIcon] = useState("");
   const [description, setDescription] = useState("");
 
@@ -20,10 +22,19 @@ export function AddEngineModal({ onAdd, onCancel }: AddEngineModalProps) {
       return;
     }
 
+    if (
+      !isSafeUrlTemplate(url) ||
+      (urlNewest.trim() && !isSafeUrlTemplate(urlNewest))
+    ) {
+      alert("使用できない形式のURLです");
+      return;
+    }
+
     const newEngine: SearchEngine = {
       id: `custom-${Date.now()}`,
       name: name.trim(),
       url: url.trim(),
+      urlNewest: urlNewest.trim() || undefined,
       icon: icon.trim() || undefined,
       description: description.trim() || undefined,
     };
@@ -70,6 +81,23 @@ export function AddEngineModal({ onAdd, onCancel }: AddEngineModalProps) {
             />
             <p className="form-hint">
               ※検索URLの単語の部分を{"{query}"}に置き換えて入力
+            </p>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="engine-url-newest">新着順URL</label>
+            <input
+              id="engine-url-newest"
+              type="text"
+              value={urlNewest}
+              onInput={(e) =>
+                setUrlNewest((e.target as HTMLInputElement).value)
+              }
+              placeholder="例: https://zenn.dev/search?q={query}&order=latest"
+              className="form-input"
+            />
+            <p className="form-hint">
+              ※「新着順」の選択時に使用するURL。空欄の場合は検索URLを使用
             </p>
           </div>
 

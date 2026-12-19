@@ -8,6 +8,14 @@ import type {
 } from "../types";
 import { client } from "../lib/hono-client";
 
+// サーバーのエラー応答から文字列のメッセージを取り出す。
+// 入力検証の失敗時はerrorがオブジェクトになるため、その場合は既定の文言を使う
+function getErrorMessage(body: object, fallback: string): string {
+  return "error" in body && typeof body.error === "string"
+    ? body.error
+    : fallback;
+}
+
 // プロファイル一覧取得
 export async function listProfiles(): Promise<string[]> {
   const res = await client.profiles.$get();
@@ -39,9 +47,7 @@ export async function createProfile(
     json: { name, copyFrom },
   });
   if (!res.ok) {
-    const error = await res.json();
-    const errorMsg = "error" in error ? error.error : "Failed to create profile";
-    throw new Error(errorMsg);
+    throw new Error(getErrorMessage(await res.json(), "Failed to create profile"));
   }
 }
 
@@ -79,9 +85,7 @@ export async function deleteProfile(profileName: string): Promise<void> {
     param: { name: profileName },
   });
   if (!res.ok) {
-    const error = await res.json();
-    const errorMsg = "error" in error ? error.error : "Failed to delete profile";
-    throw new Error(errorMsg);
+    throw new Error(getErrorMessage(await res.json(), "Failed to delete profile"));
   }
 }
 
@@ -95,9 +99,7 @@ export async function cloneProfile(
     json: { newName },
   });
   if (!res.ok) {
-    const error = await res.json();
-    const errorMsg = "error" in error ? error.error : "Failed to clone profile";
-    throw new Error(errorMsg);
+    throw new Error(getErrorMessage(await res.json(), "Failed to clone profile"));
   }
 }
 
@@ -111,9 +113,7 @@ export async function renameProfile(
     json: { newName },
   });
   if (!res.ok) {
-    const error = await res.json();
-    const errorMsg = "error" in error ? error.error : "Failed to rename profile";
-    throw new Error(errorMsg);
+    throw new Error(getErrorMessage(await res.json(), "Failed to rename profile"));
   }
 }
 

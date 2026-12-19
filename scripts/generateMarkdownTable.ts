@@ -39,7 +39,7 @@ export function generateMarkdownTable(data: Config): string {
 async function main() {
   try {
     // JSONファイルを読み込み（プロジェクトルートからの相対パス）
-    const jsonPath = path.resolve(process.cwd(), "src/data/searchEngines.json");
+    const jsonPath = path.resolve(process.cwd(), "client/data/searchEngines.json");
     const jsonData = fs.readFileSync(jsonPath, "utf-8");
     const data: Config = JSON.parse(jsonData);
 

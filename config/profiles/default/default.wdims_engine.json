@@ -143,7 +143,7 @@
           "description": "日本語wikipediaの記事検索"
         },
         {
-          "id": "wikipediaJa",
+          "id": "wikipediaEn",
           "name": "wikipedia(英語)",
           "url": "https://en.wikipedia.org/w/index.php?search={query}&title=Special%3ASearch&ns0=1",
           "description": "英語wikipediaの記事検索"
@@ -152,7 +152,8 @@
           "id": "note",
           "name": "note",
           "url": "https://note.com/search?q={query}&context=note&mode=search",
-          "description": "日本のブログサービス"
+          "description": "日本のブログサービス",
+          "urlNewest": "https://note.com/search?q={query}&context=note&mode=search&sort=new"
         },
         {
           "id": "はてなブログ",
@@ -219,6 +220,13 @@
           "name": "CiNii Research",
           "url": "https://cir.nii.ac.jp/all?q={query}",
           "description": "日本語の論文検索エンジン"
+        },
+        {
+          "id": "arxiv",
+          "name": "arXiv",
+          "url": "https://arxiv.org/search/?query={query}&searchtype=all",
+          "description": "英語のプレプリント(査読前論文)サーバー。情報系やAIの論文が多い",
+          "urlNewest": "https://arxiv.org/search/?query={query}&searchtype=all&order=-announced_date_first"
         }
       ]
     },
@@ -236,13 +244,15 @@
           "id": "zenn",
           "name": "Zenn",
           "url": "https://zenn.dev/search?q={query}",
-          "description": "日本語の開発情報共有コミュニティ"
+          "description": "日本語の開発情報共有コミュニティ",
+          "urlNewest": "https://zenn.dev/search?q={query}&order=latest"
         },
         {
           "id": "qiita",
           "name": "Qiita",
           "url": "https://qiita.com/search?q={query}",
-          "description": "日本語の開発情報共有コミュニティ"
+          "description": "日本語の開発情報共有コミュニティ",
+          "urlNewest": "https://qiita.com/search?q={query}&sort=created"
         },
         {
           "id": "HackerNoon",
@@ -260,7 +270,8 @@
           "id": "HackerNews",
           "name": "HackerNews",
           "url": "https://hn.algolia.com/?q={query}",
-          "description": "英語のハッカーコミュニティ"
+          "description": "英語のハッカーコミュニティ",
+          "urlNewest": "https://hn.algolia.com/?q={query}&sort=byDate"
         },
         {
           "id": "freeCodeCamporg",
@@ -308,7 +319,45 @@
           "id": "Teratail",
           "name": "Teratail",
           "url": "https://teratail.com/search?q={query}",
-          "description": "日本語の開発者QAコミュニティ"
+          "description": "日本語の開発者QAコミュニティ",
+          "urlNewest": "https://teratail.com/search?q={query}+sort%3Acreated-desc"
+        },
+        {
+          "id": "stackoverflow-en",
+          "name": "Stack Overflow(英語)",
+          "url": "https://stackoverflow.com/search?q={query}",
+          "description": "英語の開発者QAコミュニティ"
+        },
+        {
+          "id": "lobsters",
+          "name": "Lobsters",
+          "url": "https://lobste.rs/search?q={query}&what=stories&order=relevance",
+          "description": "英語の招待制の技術ニュース共有コミュニティ",
+          "urlNewest": "https://lobste.rs/search?q={query}&what=stories&order=newest"
+        },
+        {
+          "id": "segmentfault",
+          "name": "SegmentFault(思否)",
+          "url": "https://segmentfault.com/search?q={query}",
+          "description": "中国語の開発者QA・ブログコミュニティ"
+        },
+        {
+          "id": "v2ex-sov2ex",
+          "name": "V2EX(SOV2EX)",
+          "url": "https://www.sov2ex.com/?q={query}",
+          "description": "中国語の技術系掲示板V2EX。第三者製の検索サイトSOV2EXを使用"
+        },
+        {
+          "id": "habr",
+          "name": "Habr",
+          "url": "https://habr.com/ru/search/?q={query}&target_type=posts&order=relevance",
+          "description": "ロシア語の開発者ブログコミュニティ"
+        },
+        {
+          "id": "connpass",
+          "name": "connpass",
+          "url": "https://connpass.com/search/?q={query}",
+          "description": "日本語のIT勉強会・イベントの検索"
         }
       ]
     },
@@ -320,19 +369,22 @@
           "id": "X(Twitter)",
           "name": "X(旧Twitter)",
           "url": "https://x.com/search?q={query}",
-          "description": "X(Twitter)、要ログイン"
+          "description": "X(Twitter)、要ログイン",
+          "urlNewest": "https://x.com/search?q={query}&f=live"
         },
         {
           "id": "hatena",
           "name": "はてなブックマーク",
           "url": "https://b.hatena.ne.jp/search/text?q={query}",
-          "description": "はてなのブックマークサイト"
+          "description": "はてなのブックマークサイト",
+          "urlNewest": "https://b.hatena.ne.jp/search/text?q={query}&sort=recent"
         },
         {
           "id": "Reddit",
           "name": "Reddit",
           "url": "https://www.reddit.com/search/?q={query}",
-          "description": "英語中心のフォーラム型SNS"
+          "description": "英語中心のフォーラム型SNS",
+          "urlNewest": "https://www.reddit.com/search/?q={query}&sort=new"
         },
         {
           "id": "BlueSky",
@@ -350,7 +402,8 @@
           "id": "github-repos",
           "name": "Repositories",
           "url": "https://github.com/search?q={query}&type=repositories",
-          "description": "リポジトリを検索"
+          "description": "リポジトリを検索",
+          "urlNewest": "https://github.com/search?q={query}&type=repositories&s=updated&o=desc"
         },
         {
           "id": "github-code",
@@ -362,13 +415,83 @@
           "id": "github-issues",
           "name": "Issues",
           "url": "https://github.com/search?q={query}&type=issues",
-          "description": "Issue を検索"
+          "description": "Issue を検索",
+          "urlNewest": "https://github.com/search?q={query}&type=issues&s=created&o=desc"
         },
         {
           "id": "github-users",
           "name": "Users",
           "url": "https://github.com/search?q={query}&type=users",
           "description": "ユーザーを検索"
+        },
+        {
+          "id": "github-pullrequests",
+          "name": "Pull Requests",
+          "url": "https://github.com/search?q={query}&type=pullrequests",
+          "description": "Pull Request を検索",
+          "urlNewest": "https://github.com/search?q={query}&type=pullrequests&s=created&o=desc"
+        },
+        {
+          "id": "github-discussions",
+          "name": "Discussions",
+          "url": "https://github.com/search?q={query}&type=discussions",
+          "description": "Discussion を検索"
+        }
+      ]
+    },
+    {
+      "id": "packages-docs",
+      "name": "パッケージ・公式文書",
+      "engines": [
+        {
+          "id": "npm",
+          "name": "npm",
+          "url": "https://www.npmjs.com/search?q={query}",
+          "description": "JavaScript/TypeScriptのパッケージ"
+        },
+        {
+          "id": "pypi",
+          "name": "PyPI",
+          "url": "https://pypi.org/search/?q={query}",
+          "description": "Pythonのパッケージ"
+        },
+        {
+          "id": "crates-io",
+          "name": "crates.io",
+          "url": "https://crates.io/search?q={query}",
+          "description": "Rustのパッケージ",
+          "urlNewest": "https://crates.io/search?q={query}&sort=new"
+        },
+        {
+          "id": "pkg-go-dev",
+          "name": "Go Packages",
+          "url": "https://pkg.go.dev/search?q={query}",
+          "description": "Goのパッケージと文書"
+        },
+        {
+          "id": "docker-hub",
+          "name": "Docker Hub",
+          "url": "https://hub.docker.com/search?q={query}",
+          "description": "コンテナイメージ"
+        },
+        {
+          "id": "huggingface-models",
+          "name": "Hugging Face",
+          "url": "https://huggingface.co/models?search={query}",
+          "description": "公開されているAIモデル",
+          "urlNewest": "https://huggingface.co/models?search={query}&sort=created"
+        },
+        {
+          "id": "mdn",
+          "name": "MDN Web Docs",
+          "url": "https://developer.mozilla.org/ja/search?q={query}",
+          "description": "Web技術(HTML/CSS/JavaScript等)の公式に近い解説文書"
+        },
+        {
+          "id": "microsoft-learn",
+          "name": "Microsoft Learn",
+          "url": "https://learn.microsoft.com/ja-jp/search/?terms={query}",
+          "description": "Microsoft製品と開発技術の公式文書"
         }
       ]
     },
@@ -392,7 +515,8 @@
           "id": "nicovideo",
           "name": "ニコニコ動画",
           "url": "https://www.nicovideo.jp/search/{query}",
-          "description": "日本の動画サイト"
+          "description": "日本の動画サイト",
+          "urlNewest": "https://www.nicovideo.jp/search/{query}?sort=f&order=d"
         },
         {
           "id": "Dailymotion",
@@ -440,7 +564,8 @@
           "id": "BOOTH",
           "name": "BOOTH",
           "url": "https://booth.pm/ja/search/{query}",
-          "description": "創作物の総合マーケット"
+          "description": "創作物の総合マーケット",
+          "urlNewest": "https://booth.pm/ja/search/{query}?sort=new"
         },
         {
           "id": "amazon",
@@ -452,7 +577,8 @@
           "id": "rakuten",
           "name": "楽天市場",
           "url": "https://search.rakuten.co.jp/search/mall/{query}/",
-          "description": "楽天の通販"
+          "description": "楽天の通販",
+          "urlNewest": "https://search.rakuten.co.jp/search/mall/{query}/?s=4"
         },
         {
           "id": "dotinstall",
@@ -470,7 +596,8 @@
           "id": "zennbooks",
           "name": "Zenn books",
           "url": "https://zenn.dev/search?q={query}&page=1&source=books",
-          "description": "Zennの電子書籍マーケット"
+          "description": "Zennの電子書籍マーケット",
+          "urlNewest": "https://zenn.dev/search?q={query}&page=1&source=books&order=latest"
         }
       ]
     }

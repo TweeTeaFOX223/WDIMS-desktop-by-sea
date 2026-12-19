@@ -11,7 +11,7 @@ export interface BrowsersConfig {
 }
 
 export interface DisplaySettings {
-  theme: "light" | "dark";
+  theme: "light" | "dark" | "system";
   cardScale: number;
   fontSize: number;
   cardsPerRowMode: "fixed" | "auto";
@@ -25,6 +25,7 @@ export interface SearchEngine {
   id: string;
   name: string;
   url: string;
+  urlNewest?: string;
   icon?: string;
   description?: string;
 }
@@ -37,6 +38,25 @@ export interface TabConfig {
 
 export interface SearchEnginesConfig {
   tabs: TabConfig[];
+}
+
+export interface SavedSearch {
+  id: string;
+  query: string;
+  createdAt: string;
+  lastCheckedAt?: string;
+}
+
+export interface NewsItem {
+  source: string;
+  title: string;
+  url: string;
+  publishedAt: string;
+}
+
+export interface NewsResponse {
+  items: NewsItem[];
+  errors: { source: string; message: string }[];
 }
 
 export interface Profile {

@@ -1,6 +1,7 @@
 import { promises as fs } from 'fs';
 import path from 'path';
 import type { DisplaySettings, SearchEnginesConfig, Profile } from '../types/index.js';
+import { writeFileAtomic } from './atomicFile.js';
 
 // SEA環境では、実行ファイルのディレクトリを基準にする
 // process.cwd()は実行時のカレントディレクトリを返す
@@ -8,6 +9,29 @@ const BASE_DIR = process.cwd();
 
 const PROFILES_DIR = path.join(BASE_DIR, 'config/profiles');
 const ACTIVE_PROFILE_FILE = path.join(BASE_DIR, 'config/active-profile.txt');
+
+// 同名のプロファイルが既にある場合のエラー（APIでは409を返す）
+export class ProfileExistsError extends Error {
+  constructor(profileName: string) {
+    super(`Profile "${profileName}" already exists`);
+    this.name = 'ProfileExistsError';
+  }
+}
+
+// 新しいプロファイル用のフォルダを作成する。既存のフォルダは上書きしない。
+async function createProfileDir(profileName: string): Promise<string> {
+  const profileDir = path.join(PROFILES_DIR, profileName);
+  await fs.mkdir(PROFILES_DIR, { recursive: true });
+  try {
+    await fs.mkdir(profileDir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      throw new ProfileExistsError(profileName);
+    }
+    throw error;
+  }
+  return profileDir;
+}
 
 // プロファイル名のバリデーション
 function validateProfileName(name: string): boolean {
@@ -111,60 +135,53 @@ export async function getProfile(profileName: string): Promise<Profile> {
   }
 }
 
+// 設定ファイル2つの内容を指定して、新しいプロファイルを作成
+async function writeNewProfile(
+  profileName: string,
+  uiContent: string,
+  engineContent: string
+): Promise<void> {
+  const profileDir = await createProfileDir(profileName);
+  try {
+    await writeFileAtomic(getSettingsFilePath(profileDir, 'ui', profileName), uiContent);
+    await writeFileAtomic(getSettingsFilePath(profileDir, 'engine', profileName), engineContent);
+  } catch (error) {
+    // 読み込めない作りかけのプロファイルを残さない
+    await fs.rm(profileDir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
 // プロファイル作成
 export async function createProfile(profileName: string, copyFrom: string | null = null): Promise<void> {
+  if (copyFrom) {
+    await cloneProfile(copyFrom, profileName);
+    return;
+  }
+
   validateProfileName(profileName);
-  const newProfileDir = path.join(PROFILES_DIR, profileName);
+
+  const defaultDisplaySettings: DisplaySettings = {
+    theme: 'light',
+    cardScale: 1.0,
+    fontSize: 1.0,
+    cardsPerRowMode: 'auto',
+    minCardsPerRow: 4,
+    showName: true,
+    showDescription: true,
+    showUrl: true
+  };
+
+  const defaultSearchEngines: SearchEnginesConfig = {
+    tabs: []
+  };
 
   try {
-    await fs.mkdir(newProfileDir, { recursive: true });
-
-    if (copyFrom) {
-      validateProfileName(copyFrom);
-      const sourceDir = path.join(PROFILES_DIR, copyFrom);
-
-      // コピー元のファイルを検索
-      const sourceUiInfo = await findSettingsFile(sourceDir, 'ui');
-      const sourceEngineInfo = await findSettingsFile(sourceDir, 'engine');
-
-      // コピー元の内容を読み込んで新しいファイル名で保存
-      const uiContent = await fs.readFile(sourceUiInfo.path, 'utf8');
-      const engineContent = await fs.readFile(sourceEngineInfo.path, 'utf8');
-
-      await fs.writeFile(
-        getSettingsFilePath(newProfileDir, 'ui', profileName),
-        uiContent
-      );
-      await fs.writeFile(
-        getSettingsFilePath(newProfileDir, 'engine', profileName),
-        engineContent
-      );
-    } else {
-      // 空の設定ファイルを作成
-      const defaultDisplaySettings: DisplaySettings = {
-        theme: 'light',
-        cardScale: 1.0,
-        fontSize: 1.0,
-        cardsPerRowMode: 'auto',
-        minCardsPerRow: 4,
-        showName: true,
-        showDescription: true,
-        showUrl: true
-      };
-
-      const defaultSearchEngines: SearchEnginesConfig = {
-        tabs: []
-      };
-
-      await fs.writeFile(
-        getSettingsFilePath(newProfileDir, 'ui', profileName),
-        JSON.stringify(defaultDisplaySettings, null, 2)
-      );
-      await fs.writeFile(
-        getSettingsFilePath(newProfileDir, 'engine', profileName),
-        JSON.stringify(defaultSearchEngines, null, 2)
-      );
-    }
+    await writeNewProfile(
+      profileName,
+      JSON.stringify(defaultDisplaySettings, null, 2),
+      JSON.stringify(defaultSearchEngines, null, 2)
+    );
   } catch (error) {
     console.error(`Failed to create profile "${profileName}":`, error);
     throw error;
@@ -180,7 +197,7 @@ export async function updateDisplaySettings(profileName: string, settings: Displ
     // 既存のファイルを検索
     const fileInfo = await findSettingsFile(profileDir, 'ui');
     // 既存のファイルに上書き保存
-    await fs.writeFile(fileInfo.path, JSON.stringify(settings, null, 2));
+    await writeFileAtomic(fileInfo.path, JSON.stringify(settings, null, 2));
   } catch (error) {
     console.error(`Failed to update display settings for "${profileName}":`, error);
     throw error;
@@ -196,7 +213,7 @@ export async function updateSearchEngines(profileName: string, engines: SearchEn
     // 既存のファイルを検索
     const fileInfo = await findSettingsFile(profileDir, 'engine');
     // 既存のファイルに上書き保存
-    await fs.writeFile(fileInfo.path, JSON.stringify(engines, null, 2));
+    await writeFileAtomic(fileInfo.path, JSON.stringify(engines, null, 2));
   } catch (error) {
     console.error(`Failed to update search engines for "${profileName}":`, error);
     throw error;
@@ -225,30 +242,15 @@ export async function cloneProfile(sourceName: string, newName: string): Promise
   validateProfileName(newName);
 
   const sourceDir = path.join(PROFILES_DIR, sourceName);
-  const newDir = path.join(PROFILES_DIR, newName);
 
   try {
-    // コピー元が存在するか確認
-    await fs.access(sourceDir);
-
-    // 新しいディレクトリを作成
-    await fs.mkdir(newDir, { recursive: true });
-
-    // コピー元のファイルを検索
     const sourceUiInfo = await findSettingsFile(sourceDir, 'ui');
     const sourceEngineInfo = await findSettingsFile(sourceDir, 'engine');
 
-    // コピー元の内容を読み込んで新しいファイル名で保存
-    const uiContent = await fs.readFile(sourceUiInfo.path, 'utf8');
-    const engineContent = await fs.readFile(sourceEngineInfo.path, 'utf8');
-
-    await fs.writeFile(
-      getSettingsFilePath(newDir, 'ui', newName),
-      uiContent
-    );
-    await fs.writeFile(
-      getSettingsFilePath(newDir, 'engine', newName),
-      engineContent
+    await writeNewProfile(
+      newName,
+      await fs.readFile(sourceUiInfo.path, 'utf8'),
+      await fs.readFile(sourceEngineInfo.path, 'utf8')
     );
   } catch (error) {
     console.error(`Failed to clone profile "${sourceName}" to "${newName}":`, error);
@@ -268,6 +270,12 @@ export async function renameProfile(oldName: string, newName: string): Promise<v
   const newDir = path.join(PROFILES_DIR, newName);
 
   try {
+    // 大文字・小文字だけの変更は、Windowsでは同じフォルダを指すので重複としない
+    const isSameDirectory = oldName.toLowerCase() === newName.toLowerCase();
+    const exists = await fs.access(newDir).then(() => true, () => false);
+    if (exists && !isSameDirectory) {
+      throw new ProfileExistsError(newName);
+    }
     await fs.rename(oldDir, newDir);
   } catch (error) {
     console.error(`Failed to rename profile "${oldName}" to "${newName}":`, error);
@@ -289,7 +297,7 @@ export async function getActiveProfile(): Promise<string> {
 export async function setActiveProfile(profileName: string): Promise<void> {
   validateProfileName(profileName);
   try {
-    await fs.writeFile(ACTIVE_PROFILE_FILE, profileName);
+    await writeFileAtomic(ACTIVE_PROFILE_FILE, profileName);
   } catch (error) {
     console.error(`Failed to set active profile to "${profileName}":`, error);
     throw error;

@@ -2,6 +2,7 @@ import { execSync } from 'child_process';
 import { writeFileSync, copyFileSync, statSync, existsSync, mkdirSync, rmSync, cpSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { createZip } from './create-zip.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -265,21 +266,17 @@ console.log('Step 7: Creating release archive...');
 try {
   const archiveName = `${RELEASE_NAME}.zip`;
 
-  if (platform === 'win32') {
-    // Windowsでは tar.exe (bsdtar) の方が環境差分で失敗しにくい
-    // Git BashのGNU tarはzipを作成できないため、Windows標準のtar.exeを直接指定する
-    const tarPath = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
-    execSync(`"${tarPath}" -a -c -f ${archiveName} ${OUTPUT_DIR}`, { stdio: 'inherit' });
-  } else {
-    // Mac/Linuxの場合はzipコマンド
-    execSync(`zip -r ${archiveName} ${OUTPUT_DIR}`, { stdio: 'inherit' });
-  }
+  createZip(OUTPUT_DIR, archiveName);
 
   const archiveSize = (statSync(archiveName).size / 1024 / 1024).toFixed(2);
   console.log(`✓ Release archive created: ${archiveName} (${archiveSize} MB)\n`);
 } catch (error) {
-  console.warn('⚠ Could not create release archive (zip not available)');
-  console.warn('  You can manually compress the WDIMS_desktop folder\n');
+  // 壊れたzipをリリースしないよう、ビルド自体を失敗させる
+  console.error('✗ Failed to create release archive');
+  if (error instanceof Error) {
+    console.error(error.message);
+  }
+  process.exit(1);
 }
 
 // 8. 完了

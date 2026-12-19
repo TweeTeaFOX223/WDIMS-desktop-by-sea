@@ -40,6 +40,35 @@ jobs:
           # else
           #   echo "name=WDIMS_desktop_linux_x64.zip" >> $GITHUB_OUTPUT
           fi
+      - name: Verify archive
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # 展開した内容が、圧縮前のフォルダと一致することを確認
+          $dest = Join-Path $env:RUNNER_TEMP 'verify'
+          Expand-Archive '${{ steps.artifact-name.outputs.name }}' $dest
+          $get = { param($root) Get-ChildItem $root -Recurse -File | ForEach-Object {
+            "$([IO.Path]::GetRelativePath($root, $_.FullName)) $((Get-FileHash $_.FullName).Hash)" } | Sort-Object }
+          $expected = & $get (Resolve-Path 'WDIMS_desktop').Path
+          $actual = & $get (Join-Path $dest 'WDIMS_desktop')
+          if (Compare-Object $expected $actual) { throw 'Archive contents do not match' }
+          Write-Host "Verified $($actual.Count) files"
+
+          # 展開したexeが起動し、初期プロファイルを返すことを確認
+          $env:PORT = '39517'
+          $app = Start-Process "$dest\WDIMS_desktop\wdims.exe" -WorkingDirectory "$dest\WDIMS_desktop" -PassThru
+          try {
+            $res = $null
+            for ($i = 0; $i -lt 30 -and -not $res; $i++) {
+              Start-Sleep -Seconds 1
+              try { $res = Invoke-RestMethod 'http://127.0.0.1:39517/api/profiles/default' } catch { Write-Host "Waiting: $($_.Exception.Message)" }
+            }
+            if (-not $res -or $res.searchEngines.tabs.Count -eq 0) { throw 'App did not return the default profile' }
+            Write-Host "Started with $($res.searchEngines.tabs.Count) tabs"
+          } finally {
+            Stop-Process -Id $app.Id -Force
+          }
       - name: Generate artifact attestation
         uses: actions/attest-build-provenance@v1
         with:

@@ -1,49 +1,53 @@
 import { useState, useEffect } from "preact/hooks";
+import { isSafeUrlTemplate } from "../utils/validation";
 import type { SearchEngine, TabConfig } from "../types";
 
 interface EditEngineModalProps {
   engine: SearchEngine;
-  allTabs: TabConfig[];
   currentTabId: string;
   currentPosition: number;
-  onSave: (engine: SearchEngine, newTabId?: string, newPosition?: number) => void;
+  allTabs: TabConfig[];
+  onSave: (
+    engine: SearchEngine,
+    newTabId?: string,
+    newPosition?: number
+  ) => void;
   onCancel: () => void;
 }
 
 export function EditEngineModal({
   engine,
-  allTabs,
   currentTabId,
   currentPosition,
+  allTabs,
   onSave,
   onCancel,
 }: EditEngineModalProps) {
   const [name, setName] = useState(engine.name);
   const [url, setUrl] = useState(engine.url);
+  const [urlNewest, setUrlNewest] = useState(engine.urlNewest || "");
   const [icon, setIcon] = useState(engine.icon || "");
   const [description, setDescription] = useState(engine.description || "");
   const [selectedTabId, setSelectedTabId] = useState(currentTabId);
   const [position, setPosition] = useState(currentPosition);
 
-  // タブが変更されたら順番を0にリセット
+  // 選択されたタブの検索エンジン数を計算
+  const selectedTab = allTabs.find((tab) => tab.id === selectedTabId);
+  // 現在編集中のエンジンを除外した数を計算
+  const isCurrentTab = selectedTabId === currentTabId;
+  const engineCountInSelectedTab = selectedTab ? selectedTab.engines.length : 0;
+  // 同じタブ内での移動の場合は、自分自身を除外した数
+  // 別のタブへの移動の場合は、移動先のエンジン数+1（自分が追加される）
+  const maxPosition = isCurrentTab
+    ? Math.max(0, engineCountInSelectedTab - 1)
+    : engineCountInSelectedTab;
+
+  // タブが変更された時に、位置を先頭（0）にリセット
   useEffect(() => {
     if (selectedTabId !== currentTabId) {
       setPosition(0);
     }
   }, [selectedTabId, currentTabId]);
-
-  // 選択されたタブの検索エンジン数を取得
-  const selectedTab = allTabs.find((tab) => tab.id === selectedTabId);
-  const isSameTab = selectedTabId === currentTabId;
-
-  // maxPositionの計算
-  // 同じタブ内の場合: 自分を除いた数 - 1 (最小0)
-  // 別タブへの移動: 移動先のエンジン数 (自分が追加される)
-  const maxPosition = selectedTab
-    ? isSameTab
-      ? Math.max(0, selectedTab.engines.length - 1)
-      : selectedTab.engines.length
-    : 0;
 
   const handleSubmit = (e: Event) => {
     e.preventDefault();
@@ -53,16 +57,28 @@ export function EditEngineModal({
       return;
     }
 
+    if (
+      !isSafeUrlTemplate(url) ||
+      (urlNewest.trim() && !isSafeUrlTemplate(urlNewest))
+    ) {
+      alert("使用できない形式のURLです");
+      return;
+    }
+
     const updatedEngine: SearchEngine = {
       ...engine,
       name: name.trim(),
       url: url.trim(),
+      urlNewest: urlNewest.trim() || undefined,
       icon: icon.trim() || undefined,
       description: description.trim() || undefined,
     };
 
-    // タブが変更された、または順番が変更された場合は追加情報を渡す
-    if (selectedTabId !== currentTabId || position !== currentPosition) {
+    // タブまたは位置が変更されている場合は、それらも渡す
+    const tabChanged = selectedTabId !== currentTabId;
+    const positionChanged = position !== currentPosition;
+
+    if (tabChanged || positionChanged) {
       onSave(updatedEngine, selectedTabId, position);
     } else {
       onSave(updatedEngine);
@@ -112,6 +128,23 @@ export function EditEngineModal({
           </div>
 
           <div className="form-group">
+            <label htmlFor="engine-url-newest">新着順URL</label>
+            <input
+              id="engine-url-newest"
+              type="text"
+              value={urlNewest}
+              onInput={(e) =>
+                setUrlNewest((e.target as HTMLInputElement).value)
+              }
+              placeholder="例: https://zenn.dev/search?q={query}&order=latest"
+              className="form-input"
+            />
+            <p className="form-hint">
+              ※「新着順」の選択時に使用するURL。空欄の場合は検索URLを使用
+            </p>
+          </div>
+
+          <div className="form-group">
             <label htmlFor="engine-icon">アイコンURL</label>
             <input
               id="engine-icon"
@@ -157,13 +190,10 @@ export function EditEngineModal({
 
           <div className="form-group">
             <label htmlFor="engine-position">
-              表示順番：{position + 1}番目 / {maxPosition + 1}個中
-              {!isSameTab && (
-                <span>
-                  （移動後）
-                  {maxPosition === 0 && "（移動後は1個のみ）"}
-                </span>
-              )}
+              表示順番：{position + 1}番目
+              {isCurrentTab
+                ? ` / ${maxPosition + 1}個中`
+                : ` / ${maxPosition + 1}個中（移動後）`}
             </label>
             <input
               id="engine-position"
@@ -176,6 +206,13 @@ export function EditEngineModal({
               }
               className="form-range"
             />
+            <p className="form-hint">
+              {isCurrentTab
+                ? "スライダーを動かして、このタブ内での表示順番を変更できます"
+                : `移動先のタブ内での表示順番を選択できます${
+                    maxPosition === 0 ? "（移動後は1個のみ）" : ""
+                  }`}
+            </p>
           </div>
 
           <div className="modal-buttons">

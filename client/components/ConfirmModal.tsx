@@ -1,11 +1,13 @@
 interface ConfirmModalProps {
   message: string;
+  confirmLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
 export function ConfirmModal({
   message,
+  confirmLabel = "削除する",
   onConfirm,
   onCancel,
 }: ConfirmModalProps) {
@@ -18,7 +20,7 @@ export function ConfirmModal({
             キャンセル
           </button>
           <button className="modal-btn modal-btn-confirm" onClick={onConfirm}>
-            削除する
+            {confirmLabel}
           </button>
         </div>
       </div>

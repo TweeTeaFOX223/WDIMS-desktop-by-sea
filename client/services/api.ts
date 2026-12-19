@@ -1,4 +1,11 @@
-import type { AppSettings, Config, BrowsersConfig, Profile } from "../types";
+import type {
+  AppSettings,
+  Config,
+  BrowsersConfig,
+  NewsResponse,
+  Profile,
+  SavedSearch,
+} from "../types";
 import { client } from "../lib/hono-client";
 
 // プロファイル一覧取得
@@ -167,4 +174,43 @@ export async function openFolderInExplorer(folderPath: string): Promise<void> {
   if (!res.ok) {
     throw new Error("Failed to open folder");
   }
+}
+
+// 保存済み検索の取得
+export async function getSavedSearches(): Promise<SavedSearch[]> {
+  const res = await client["saved-searches"].$get();
+  if (!res.ok) {
+    throw new Error("Failed to fetch saved searches");
+  }
+  const data = await res.json();
+  return data.searches;
+}
+
+// 保存済み検索の更新
+export async function updateSavedSearches(
+  searches: SavedSearch[]
+): Promise<void> {
+  const res = await client["saved-searches"].$put({ json: { searches } });
+  if (!res.ok) {
+    throw new Error("Failed to update saved searches");
+  }
+}
+
+// 複数のURLをサーバー側からブラウザで開く
+export async function openUrls(urls: string[]): Promise<number> {
+  const res = await client.browsers["open-urls"].$post({ json: { urls } });
+  if (!res.ok) {
+    throw new Error("Failed to open URLs");
+  }
+  const data = await res.json();
+  return data.opened;
+}
+
+// 新着記事の取得（検索語が各サイトへ送信される）
+export async function fetchNews(query: string): Promise<NewsResponse> {
+  const res = await client.news.$get({ query: { query } });
+  if (!res.ok) {
+    throw new Error("Failed to fetch news");
+  }
+  return res.json();
 }

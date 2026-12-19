@@ -65,10 +65,25 @@ export function BrowserSettings({ onClose }: BrowserSettingsProps) {
   const handleSave = async () => {
     if (!config) return;
 
+    if (config.defaultPort < 1024 || config.defaultPort > 65535) {
+      setError("ポート番号は1024〜65535の範囲で指定してください");
+      return;
+    }
+
+    // 空の起動引数はブラウザに渡さない
+    const newConfig = {
+      ...config,
+      browsers: config.browsers.map((browser) => ({
+        ...browser,
+        args: browser.args.filter((arg) => arg !== ""),
+      })),
+    };
+
     try {
       setSaving(true);
-      await updateBrowsersConfig(config);
-      alert("ブラウザ設定を保存しました。サーバーを再起動すると設定が反映されます。");
+      await updateBrowsersConfig(newConfig);
+      setConfig(newConfig);
+      alert("ブラウザ設定を保存しました。ポート番号と自動起動の設定は、アプリの再起動後に反映されます。");
       setError(null);
     } catch (err) {
       setError("ブラウザ設定の保存に失敗しました");
@@ -226,7 +241,7 @@ export function BrowserSettings({ onClose }: BrowserSettingsProps) {
               />
             </div>
             <p className="settings-note">
-              サーバーが起動するポート番号を設定します（デフォルト: 3000）
+              サーバーが使用するポート番号です（デフォルト: 3000）。変更はアプリの再起動後に反映され、アクセス先のURLも変わります。
             </p>
           </div>
 
@@ -236,7 +251,7 @@ export function BrowserSettings({ onClose }: BrowserSettingsProps) {
             {config?.browsers.map((browser, index) => {
               const isDefaultBrowser = browser.name === "OSのデフォルトブラウザ";
               return (
-                <div key={browser.name} className="browser-item">
+                <div key={index} className="browser-item">
                   <div className="browser-header">
                     <label className="settings-checkbox">
                       <input
